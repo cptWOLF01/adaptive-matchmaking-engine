@@ -1,0 +1,10 @@
+{
+  "shards": [
+    {"db": "db", "redis": "redis", "connectionBudget": 80},
+    {"db": "db2", "redis": "redis2", "connectionBudget": 80}
+  ],
+  "queues": [
+    {"region": "local", "mode": "ranked", "db": "db", "workers": 4, "lanes": 4},
+    {"region": "local", "mode": "casual", "db": "db2", "workers": 2, "lanes": 2}
+  ]
+}

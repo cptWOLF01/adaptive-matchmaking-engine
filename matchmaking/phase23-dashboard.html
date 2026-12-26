@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Matchmaking operations</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;padding:4vw;max-width:1240px;background:#09131c;color:#eef5ff;font:15px system-ui}
+header,form,.row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+h1{letter-spacing:-1px}input,button,section{border:1px solid #304556;border-radius:10px;padding:12px;color:inherit;background:#11202e}
+button{background:#7bf3cb;color:#092726;font-weight:bold;cursor:pointer}section{padding:24px;margin:20px 0}
+small,label,#status{color:#aac2d6}strong{display:block;font-size:25px;margin:6px 0}.good{color:#7bf3cb}.warn{color:#ffbc75}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:18px;margin:18px 0}
+canvas{width:100%;height:78px;background:#0a1824;border-radius:6px}table{width:100%;text-align:left;margin-top:16px;border-collapse:collapse}
+td,th{padding:10px 2px;border-bottom:1px solid #2a3b4a}th{font-weight:500;color:#aac2d6}h2{margin:0}
+</style>
+<header><h1>Matchmaking operations</h1><form><input type="password" aria-label="Operations key" placeholder="Operations key" required><button>Connect</button></form></header>
+<div id="status" role="status">Enter your operations key to view local partitions.</div>
+<main></main>
+<script>
+const main=document.querySelector('main'),statusLine=document.querySelector('#status');
+let key='',busy=false;
+function add(parent,tag,value,cl){
+  const element=document.createElement(tag);element.textContent=value??'';if(cl)element.className=cl;
+  parent.append(element);return element;
+}
+function render(history){
+  const row=history.at(-1),m=row.metrics||{},alerts=[...row.alerts];
+  if(Date.now()-row.at>20000)alerts.push('Stale sample');
+  const panel=add(main,'section'),head=add(panel,'div','','row');
+  add(head,'h2',row.path);add(head,'b',alerts.join(' / ')||'Healthy',alerts.length?'warn':'good');
+  const grid=add(panel,'div','','grid');
+  for(const [name,value] of [['Tickets',m.tickets],['Oldest (s)',m.oldest],['Active games',m.active],['Finished / min',m.completed],['DB query (ms)',m.dbMs],['Connections',m.capacity?m.connections+'/'+m.capacity:null],['Failed ticks',row.failures]]){
+    const cell=add(grid,'div');add(cell,'small',name);add(cell,'strong',value??'—');
+  }
+  const health=add(panel,'div','','row');
+  for(const [role,ok] of Object.entries(row.replicas).sort())add(health,'span',(ok?'● ':'○ ')+role,ok?'good':'warn');
+  const values=history.map(r=>r.metrics?.tickets),max=Math.max(1,...values.filter(Number.isFinite));
+  add(panel,'p','Queue depth · last '+values.length+' samples · scale 0–'+max);
+  const c=add(panel,'canvas');c.width=900;c.height=80;c.setAttribute('aria-label','Queue depth history');
+  const ctx=c.getContext('2d');ctx.fillStyle='#72e6cf';
+  values.forEach((v,i)=>{if(v!=null)ctx.fillRect(i*15,80,12,-Math.max(1,78*v/max));});
+  const table=add(panel,'table'),tr=add(table,'tr');
+  for(const col of ['Game site','Matches / 5 min','Mean RTT','P95 worst RTT'])add(tr,'th',col);
+  for(const s of m.sites||[]){const line=add(table,'tr');for(const val of [s.site,s.matches,s.mean_ms+' ms',s.p95_ms+' ms'])add(line,'td',val);}
+  add(panel,'small','Sampled '+new Date(row.at).toLocaleTimeString());
+}
+async function refresh(){
+  if(!key||busy)return;busy=true;
+  try{
+    const r=await fetch('/metrics',{headers:{'X-Ops-Key':key},signal:AbortSignal.timeout(4000)});
+    if(!r.ok){key='';main.replaceChildren();throw Error('Access denied');}
+    const data=await r.json();main.replaceChildren();data.forEach(render);
+    statusLine.textContent='Live · '+data.length+' partitions · refresh every 5 seconds';
+  }catch(e){statusLine.textContent='Disconnected · '+e.message+' · previous samples may be stale';}
+  finally{busy=false;}
+}
+document.querySelector('form').onsubmit=e=>{e.preventDefault();const input=document.querySelector('input');key=input.value;input.value='';refresh();};
+setInterval(refresh,5000);
+</script></html>

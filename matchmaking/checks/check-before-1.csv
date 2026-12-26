@@ -1,0 +1,5 @@
+500 solo,50 matches,median 1.965 ms,p95 2.618 ms,allocated 574776 bytes,hash 1811896038
+seed,population,mode,day,entries,games,blocked,expired,trueClosePct,predictedClosePct,gap,oddsErrorPP,brier,waitP50,waitP95,waitP99,pingP95,rerouted,mae,drift,returns,returnMAE,carryGames,recipientWinPct,recipientNetGain,recipientBias,carrierMAE,acceleratingEver,learnedRepeats,lateMovement
+71,200,P12_MIXED,25,3696,322,131,345,47.826,97.205,47.435,6.555,0.24904,0,2,3,84,350,48.594,1.492,0,0.000,48,62.500,9.411,-5.715,395.316,3,321,0.000
+72,200,P12_MIXED,25,3716,320,176,340,51.563,96.250,45.553,6.199,0.24991,0,2,3,83,367,47.210,1.259,0,0.000,46,65.217,20.357,6.996,365.855,2,355,0.000
+73,200,P12_MIXED,25,3678,321,182,286,49.844,97.196,46.588,6.398,0.25195,0,2,3,86,352,46.110,0.898,0,0.000,45,68.889,24.411,37.449,349.674,3,335,0.000

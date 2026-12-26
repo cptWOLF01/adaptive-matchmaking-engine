@@ -1,0 +1,5 @@
+{
+  "ha":true,
+  "shards":[{"db":"db","redis":"redis","connectionBudget":80}],
+  "queues":[{"region":"soak","mode":"ranked","db":"db","workers":2,"lanes":2,"sites":["east","west"]}]
+}

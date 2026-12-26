@@ -1,0 +1,95 @@
+    private String experiment;
+    private int feasible,freeFeasible;
+    private double skillOnlyError,partyOnlyError,oracleError;
+    // Supply information only at selection. The rating pipeline never gets oracle labels.
+    private Party projectForTest(Party raw,boolean knownSkill,boolean knownParty){
+        if(!knownSkill&&!knownParty)return competitive.project(raw);
+        var members=new ArrayList<Player>();
+        int peers=raw.members().size()-1;
+        double bonus=synergy[raw.members().getFirst().id()]*peers;
+        for(var player:raw.members()){
+            Rating prior=player.rating();
+            double mean=knownSkill?skill[player.id()]:prior.mean();
+            double sd=knownSkill?0:prior.uncertainty();
+            if(knownParty){
+                // Invert Engine's shrinkage on the known bonus only. Engine adds 20 per peer.
+                double u=Math.max(0,sd-100);
+                double trust=1/(1+u*u/(180*180));
+                mean-=.5*Math.max(0,player.ping()-40);
+                mean+=(bonus-20*peers)/trust;
+            }
+            members.add(new Player(player.id(),new Rating(mean,sd,prior.evidence(),prior.games()),player.ping()));
+        }
+        var adjusted=new Party(raw.joined(),members);
+        return knownParty?adjusted:competitive.project(adjusted);
+    }
+    // Bound feasibility at the fixed lobby level. Each group carries its original
+    // synergy in the intact case. In the hypothetical solo case remove all synergy.
+    private static boolean possible(double[] scores,int[] sizes,int n){
+        double total=0;
+        for(int i=0;i<n;i++)total+=scores[i];
+        double limit=SIZE*400*Math.log10(.55/.45);
+        for(int mask=1;mask<(1<<n);mask+=2){
+            int count=0; double sum=0;
+            for(int bits=mask;bits!=0;bits&=bits-1){
+                int i=Integer.numberOfTrailingZeros(bits);
+                count+=sizes[i];sum+=scores[i];
+            }
+            if(count==SIZE&&Math.abs(2*sum-total)<=limit)return true;
+        }
+        return false;
+    }
+    private void auditLobby(Match game,double actual){
+        double[] groups=new double[10],solos=new double[10];
+        int[] sizes=new int[10],ones=new int[10];
+        int n=0,k=0;
+        for(var side:List.of(game.a(),game.b()))for(var p:side){
+            sizes[n]=p.members().size();
+            double bonus=synergy[p.members().getFirst().id()]*(sizes[n]-1);
+            for(var pl:p.members()){
+                solos[k]=skill[pl.id()]-.6*Math.max(0,pl.ping()-40);
+                ones[k]=1;
+                groups[n]+=solos[k++]+bonus;
+            }
+            n++;
+        }
+        boolean can=possible(groups,sizes,n);
+        if(can)feasible++;
+        if(possible(solos,ones,10))freeFeasible++;
+        if(!can&&Math.abs(actual-.5)<=.05)throw new AssertionError("Impossible classification");
+        if(experiment.equals("current")){
+            skillOnlyError+=fixedError(game,actual,true,false);
+            partyOnlyError+=fixedError(game,actual,false,true);
+            oracleError+=fixedError(game,actual,true,true);
+        }
+    }
+    // Rescore the original teams without changing who plays whom or updating any ratings.
+    private double fixedError(Match game,double actual,boolean knownSkill,boolean knownParty){
+        double gap=0,variance=0;
+        for(var side:List.of(game.a(),game.b()))for(var p:side){
+            var members=new ArrayList<Player>();
+            for(var pl:p.members())members.add(new Player(pl.id(),ratings[pl.id()],pl.ping()));
+            Party projected=projectForTest(new Party(p.joined(),members),knownSkill,knownParty);
+            gap+=(side==game.a()?1:-1)*projected.estimate(true)*members.size();
+            for(var pl:projected.members())variance+=Math.pow(pl.rating().uncertainty(),2);
+        }
+        double scale=SIZE*Math.sqrt(1+Math.PI/8*Math.pow(Math.log(10)/(400*SIZE),2)*variance);
+        return Math.abs(actual-probability(gap/scale));
+    }
+    static void diagnosticRun(){
+        for(String test:List.of("current","clean","skill","party","combined")){
+            for(int i=1;i<=6;i++){
+                var s=new Season(53000000L+i,200,test.equals("clean")||test.equals("combined")?Mode.CLEAN:Mode.MIXED,12);
+                s.experiment=test;
+                var row=s.run(25).getLast();
+                if(test.equals("current")||test.equals("clean")){
+                    for(int id=0;id<s.population;id++){
+                        String group=id%100==0?"carry":id%100==1?"partner":s.initial[id]==1500?"new":"established";
+                        System.out.println("cohort,"+test+","+s.seed+","+id+","+group+","+s.ratings[id].games()+","+Math.abs(s.ratings[id].mean()-s.skill[id]));
+                    }
+                }
+                System.out.println(test+"|"+row+"|"+s.feasible+"|"+s.freeFeasible+"|"+s.skillOnlyError+"|"+s.partyOnlyError+"|"+s.oracleError);
+            }
+        }
+    }
+

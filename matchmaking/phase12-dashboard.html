@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Matchmaking · Phases 11 and 12</title>
+<style>
+[hidden]{display:none!important}
+*{box-sizing:border-box}body{background:#f3f5f6;color:#12263c;font:15px/1.55 system-ui,sans-serif;margin:0;font-variant-numeric:tabular-nums}
+main,header>div{max-width:1140px;margin:auto;padding:20px 24px}header{background:#10293e;color:white;padding:22px 0 28px}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(28px,5vw,48px);line-height:1.17;letter-spacing:-.04em;margin:12px 0}
+header p{color:#cedbe5}small{font-weight:700;text-transform:uppercase;letter-spacing:.12em;color:#008077}header small{color:#8ce5c9}
+section{background:white;border:1px solid #dce3e6;border-radius:16px;padding:24px;margin:0 0 20px}
+h2{font-size:25px;letter-spacing:-.025em;margin-bottom:6px}p{max-width:85ch;color:#486073}
+.controls,.legend,.row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}.controls{margin:22px 0}
+label{display:grid;gap:4px;font-size:12px;color:#476073;font-weight:600}select{background:#f7fafb;border:1px solid #c9d4dc;padding:9px 14px;font:inherit;font-size:14px;color:#10293e;border-radius:8px}
+.legend{font-size:13px;margin-bottom:12px}.chip{display:inline-block;height:10px;width:10px;border-radius:3px;margin-right:5px}
+.old{background:#8c9ead}.new{background:#008176}.target{background:#e2eaf0}
+.chart{min-width:315px}.bar{display:grid;grid-template-columns:83px 1fr 95px;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #ebeff2;text-align:right}
+.track{position:relative;display:grid;height:23px;align-content:center;gap:3px}
+.track i{display:block;position:relative;height:9px;border-radius:2px}.track .target{position:absolute;top:0;bottom:0;height:auto}
+.track .new{height:10px}.bar b{font-size:14px}.bar span{font-size:13px}
+.scroll{overflow-x:auto}table{border-collapse:collapse;white-space:nowrap;width:100%;font-size:14px}
+td,th{padding:10px;text-align:right;border-bottom:1px solid #e6ecef}td:first-child,th:first-child{text-align:left;padding-left:0}th{color:#53697a;font-weight:500;background:#f7f9fa}
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:14px;margin:18px 0}
+.stat{border-left:3px solid #00a58d;padding-left:13px}.stat b{font-size:26px;display:block}.stat span{font-size:13px;color:#53697a}
+.note{font-size:13px;color:#546879;margin-top:14px}.warn{color:#9c4120;font-weight:700}.ok{color:#007568;font-weight:700}
+h3{font-size:17px;margin:22px 0 9px}summary{cursor:pointer;font-weight:600;margin:18px 0 10px}
+ul{padding-left:22px}footer{font-size:13px;margin:14px 0;color:#53697a}
+@media(max-width:620px){main,header>div{padding:12px}section{padding:15px}.bar{grid-template-columns:56px 1fr 74px;gap:6px}.metrics{grid-template-columns:1fr 1fr}.stat b{font-size:21px}h2{font-size:21px}}
+</style></head>
+<body><header><div><small>Matchmaking &nbsp; / &nbsp; Benchmark report</small>
+<h1>Capacity, fairness and recovery</h1>
+<p>Phase 10 compared with Phases 11 and 12 · Two local API instances · PostgreSQL and Redis</p>
+</div></header><main>
+<section><small>01 &nbsp; / &nbsp; Admission</small><h2>How much traffic reached a match?</h2>
+<p>Each fixed stage ran for 20 seconds. Matched throughput counts only players placed before the deadline. The ramp measures throughput from the first join through the final match.</p>
+<div class="controls"><label>Admission mode<select id="mode"><option value="bulk">Batched</option><option value="solo">Individual</option><option value="ramp">Population ramp</option></select></label>
+<label>Measure<select id="metric"><option value="speed">Matched players/s</option><option value="queue">Queue p95 (ms)</option><option value="join">Join p95 (ms)</option><option value="pg">PostgreSQL CPU (%)</option><option value="mem">Java peak memory (MiB)</option></select></label></div>
+<div class="legend"><span><i class="chip old"></i>Phase 10</span><span><i class="chip new"></i>Phases 11–12</span><span id="guide"><i class="chip target"></i>Scheduled players/s</span></div>
+<div id="graph" class="chart" aria-live="polite"></div>
+<p class="note" id="axis"></p>
+<h3>What happened at each stage?</h3><div id="counts" class="scroll"></div>
+<details><summary>Resource measurements</summary><div id="resources" class="scroll"></div><p class="note">Average CPU and peak memory during admission and drain. Java and container CPU can exceed 100% across cores. Database counters can include other sessions.</p></details>
+<p class="note">Each mode ran once. Older fixed runs preloaded 371,000 players, newer runs 1,571,000. No Phase 10 data exists above 10,000/s. Client-side drops were never dispatched. Queue p95 covers matched players.</p></section>
+<section><small>02 &nbsp; / &nbsp; Rating simulation</small><h2>Quality under imperfect game reports</h2>
+<p>Compare seed averages with the same starting populations. The simulator generates individual contests, so these results do not measure real player behavior.</p>
+<div class="controls">
+<label>Test<select id="suite"><option value="season">Season · 20 seeds</option><option value="validation">Validation · 100 seeds</option><option value="replay">Replay · 50 seeds</option></select></label>
+<label>Players<select id="population"><option value="500">500</option><option id="small" value="100">100</option></select></label>
+<label id="dayLabel">Day<select id="day"><option>100</option><option>60</option><option>20</option></select></label>
+<label>Reports<select id="feed"><option value="MIXED">Combined faults</option><option value="CLEAN">Clean</option><option value="NOISY">15% noisy events</option><option value="MISSING">30% missing reports</option><option value="INFLATED">5% inflated reporters</option></select></label></div>
+<div id="quality" class="scroll" aria-live="polite"></div>
+<p class="note">Fair matches have a true win probability within five percentage points of 50%. For signed drift and bias, nearer zero is better. Calibration error applies to initially underestimated players. Color shows direction and does not indicate statistical significance.</p></section>
+<section><small>03 &nbsp; / &nbsp; Reliability</small><h2>Results, retries and recovery</h2>
+<div class="metrics" id="soak"></div><p>Each endurance wave reuses 100 players and waits for ten completed games before continuing. This measures correctness over time. It does not measure peak rating-update capacity.</p>
+<ul id="checks"></ul>
+<h3>Separate cross-server replay test</h3><div class="scroll" id="results"></div></section>
+<footer>Generated from local benchmark files. Simulation and load measurements have separate baselines. All values are embedded in this file.</footer>
+</main><script>
+const {load,averages,recovery}=/*REPORT_DATA*/null;
+const $=id=>document.getElementById(id);
+const fmt=n=>typeof n==='number'?n.toLocaleString('en-US',{maximumFractionDigits:2}):n;
+const tr=(row,tag='td')=>'<tr>'+row.map(v=>'<'+tag+'>'+fmt(v)+'</'+tag+'>').join('')+'</tr>';
+const table=(headers,rows)=>'<table><thead>'+tr(headers,'th')+'</thead><tbody>'+rows.map(row=>tr(row)).join('')+'</tbody></table>';
+function admission(){
+ const mode=$('mode').value, metric=$('metric').value, fixed=mode!=='ramp', show=fixed&&metric==='speed';
+ const [old,now]=load[mode],key=r=>r.rate??r.players;
+ const usage=(d,r)=>d.resources.find(s=>s.players===r.players&&s.phase==='join');
+ const measure=(d,r)=>({speed:r.matchedPerSec??r.matchedPlayersPerSecond,queue:r.waitToInsertMs.p95,join:(r.joinMs??r.join.latencyMs).p95,pg:usage(d,r).postgres.avgCpuPct,mem:usage(d,r).java.peakMiB})[metric];
+ const series=now.results.map(r=>{const a=old.results.find(t=>key(t)===key(r));return [key(r),a?measure(old,a):null,measure(now,r)]});
+ const max=Math.max(1,...series.flatMap(([k,x,y])=>[show?k:0,x,y]));
+ const bar=(name,n)=>'<i class="'+name+'" style="width:'+(n/max*100)+'%" title="'+(n==null?'No baseline':fmt(n))+'"></i>';
+ $('guide').hidden=!show;
+ $('graph').innerHTML=series.map(([k,x,y])=>'<div class="bar"><span>'+fmt(k)+'</span><div class="track">'+(show?bar('target',k):'')+bar('old',x)+bar('new',y)+'</div><b>'+fmt(y)+'</b></div>').join('');
+ $('axis').textContent='Left column shows '+(fixed?'scheduled players/s':'population')+'. Right column shows the new measurement. Hover over a bar for its value.';
+ $('counts').innerHTML=fixed?table(['Target/s','Skipped','API errors','Accepted','Matched in 20 s','Tail','Peak queue','Drain (s)'],now.results.map(r=>[r.rate,r.dropped,Object.values(r.errors).reduce((a,b)=>a+b,0),r.accepted,r.byDeadline,r.remaining,r.peakQueue,r.drainSeconds])):
+ table(['Players','Create (s)','Join + drain (s)','Worker A','Worker B','Duplicates','Remaining'],now.results.map(r=>[r.players,r.create.seconds,r.totalSeconds,...r.matchesByWorker,r.duplicates,r.remaining]));
+ $('resources').innerHTML=table(['Stage','Host %','Java MiB','PG %','PG MiB','Redis MiB','Cache %','Reads','Deadlocks'],now.results.map(r=>{const s=usage(now,r);return [key(r),s.host.avgCpuPct,s.java.peakMiB,s.postgres.avgCpuPct,s.postgres.peakMiB,s.redis.peakMiB,s.database.cacheHitPct,s.database.reads,s.database.deadlocks]}));
+}
+function quality(){
+ const suite=$('suite').value,season=suite==='season',small=season?'100':'60';
+ $('small').value=small;$('small').textContent=small;$('dayLabel').hidden=!season;
+ const [a,b]=['P10_','P12_'].map(p=>averages[[suite,$('population').value,season?$('day').value:0,p+$('feed').value].join('/')]);
+ const names={trueClosePct:'Fair matches (%)',gap:'Mean skill gap',mae:'Rating error',drift:'Rating drift',recipientBias:'Recipient bias',carrierMAE:'Carrier error',returnMAE:'Return error',waitP95:'Queue p95 (s)',mae10:'Calibration error at round 10',mae20:'Calibration error at round 20',controlFlags:'False flags per seed',controlBoosts:'False accelerations per seed',newClosePct:'Fair novice matches (%)',p95s:'Queue p95 (s)'};
+ $('quality').innerHTML=table(['Metric','Phase 10','Phases 11–12','Change'],Object.keys(a).map(k=>{
+   const d=b[k]-a[k],positive=k.endsWith('Pct')?d:Math.abs(a[k])-Math.abs(b[k]);
+   return [names[k],a[k],b[k],'<span class="'+(Math.abs(d)<.005?'':positive>0?'ok':'warn')+'">'+(d>=.005?'+':'')+fmt(d)+(k.endsWith('Pct')?' pp':'')+'</span>'];
+ }));
+}
+for(const id of ['mode','metric']) $(id).onchange=admission;
+for(const id of ['suite','population','day','feed']) $(id).onchange=quality;
+const s=recovery.soak;
+$('soak').innerHTML=[[s.seconds,'Seconds'],[s.completedGames,'Completed games'],[s.completedPlayerUpdates,'Player updates'],[s.failedTicks,'Failed soak ticks'],[s.remaining,'Queued at finish']].map(([v,n])=>'<div class="stat"><b>'+fmt(v)+'</b><span>'+n+'</span></div>').join('');
+$('checks').innerHTML=recovery.checks.map(check=>'<li>'+check+'</li>').join('');
+$('results').innerHTML=table(['Round','Games','Phase 10 p95 (ms)','New p95 (ms)','Retry p95 (ms)'],load.lifecycle[1].results.map((r,i)=>[r.round,r.games,load.lifecycle[0].results[i].submit.latencyMs.p95,r.submit.latencyMs.p95,r.retry.latencyMs.p95]));
+admission();quality();
+</script></body></html>
